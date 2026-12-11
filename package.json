@@ -1,0 +1,16 @@
+{
+  "name": "unipulse",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "start": "node server.cjs --showcase"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "3.8.1",
+    "alawmulaw": "6.0.0",
+    "sip": "0.0.6"
+  }
+}
