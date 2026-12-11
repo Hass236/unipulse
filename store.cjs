@@ -9,6 +9,7 @@ const zukko=require('./zukko.cjs');
 const privateDir=process.env.UNIPULSE_DATA || path.join(__dirname,'private','workspace-v2');
 fs.mkdirSync(privateDir,{recursive:true});
 const db=new DatabaseSync(path.join(privateDir,'unipulse.sqlite'));
+db.function('is_deanery_building',{deterministic:true},(building,text)=>Number(locations.isDeaneryBuilding(building,text)));
 db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;');
 db.exec([
   'CREATE TABLE IF NOT EXISTS users(email TEXT PRIMARY KEY,role TEXT,name TEXT,faculty TEXT,dept TEXT,salt TEXT,pw TEXT,temporary INTEGER)',
@@ -83,17 +84,30 @@ if(!db.prepare("PRAGMA table_info(appeals)").all().some(c=>c.name==='channel')){
 db.exec("CREATE TABLE IF NOT EXISTS merged_tickets(old INTEGER PRIMARY KEY,target INTEGER NOT NULL)");
 db.exec("CREATE TABLE IF NOT EXISTS ticket_alerts(id INTEGER PRIMARY KEY,email TEXT,message TEXT)");
 db.exec("CREATE TABLE IF NOT EXISTS clarifications(appeal TEXT PRIMARY KEY REFERENCES appeals(id),question TEXT,answer TEXT DEFAULT '')");
+// Use the same appeal-level scope for the queue, originals, exports and activity.
+function sourceScope(user){
+  if(user.role==='lead'){
+    if(!user.faculty)return {where:'0',params:[]};
+    const own='EXISTS (SELECT 1 FROM appeal_faculty f WHERE f.id=a.id AND f.faculty=?)';
+    const unassigned="a.channel='csv' AND NOT EXISTS (SELECT 1 FROM appeal_faculty f WHERE f.id=a.id AND f.faculty<>'')";
+    const facultyScope=user.includeUnassignedCsv?'('+own+' OR ('+unassigned+'))':own;
+    return {where:'is_deanery_building(a.building,a.text)=1 AND '+facultyScope,params:[user.faculty]};
+  }
+  if(['student','teacher'].includes(user.role))return {where:'a.owner=?',params:[user.email]};
+  return {where:'1',params:[]};
+}
 function canSee(user,t){
-  if(user.role==='admin') return false;
-  if(user.role==='lead') return !!user.faculty && !!db.prepare('SELECT 1 FROM appeal_faculty f JOIN appeals a ON f.id=a.id WHERE a.ticket=? AND f.faculty=? LIMIT 1').get(t.id,user.faculty);
+  if(user.role==='owner' && user.allDepartments)return true;
   if(user.role==='owner') return !!user.dept && t.dept===user.dept && (t.assignee===user.email || (t.status==='closed'&&!t.assignee));
-  if(!['student','teacher'].includes(user.role)) return false;
-  return !!db.prepare('SELECT 1 FROM appeals WHERE ticket=? AND owner=? LIMIT 1').get(t.id,user.email);
+  if(!['lead','student','teacher'].includes(user.role))return false;
+  const scope=sourceScope(user);
+  return !!db.prepare('SELECT 1 FROM appeals a WHERE a.ticket=? AND '+scope.where+' LIMIT 1').get(t.id,...scope.params);
 }
 function tickets(user){
   const rows=db.prepare('SELECT t.*,count(a.id) AS count,min(a.time) AS first,max(a.time) AS last FROM tickets t JOIN appeals a ON a.ticket=t.id GROUP BY t.id ORDER BY last DESC,t.id DESC').all().filter(t=>canSee(user,t));
   for(const t of rows){
     const evidence=sources(user,t);
+    if(user.allDepartments)t.sourceIds=evidence.map(a=>a.id);
     t.aliases=db.prepare('SELECT old FROM merged_tickets WHERE target=?').all(t.id).map(a=>a.old);
     const details=db.prepare("SELECT c.appeal,c.question,c.answer FROM clarifications c JOIN appeals a ON a.id=c.appeal WHERE a.ticket=?").all(t.id);
     t.questions=details.filter(q=>evidence.some(a=>a.id===q.appeal));
@@ -127,9 +141,8 @@ function tickets(user){
   return rows;
 }
 function sources(user,t){
-  if(user.role==='lead')return db.prepare('SELECT a.id,time,building,room,text,channel,a.route AS analysedRoute,ai.category AS aiCategory FROM appeals a LEFT JOIN appeal_ai ai ON ai.appeal=a.id JOIN appeal_faculty f ON f.id=a.id WHERE a.ticket=? AND f.faculty=? ORDER BY time').all(t.id,user.faculty);
-  const own=['student','teacher'].includes(user.role);
-  return db.prepare('SELECT a.id,time,building,room,text,channel,a.route AS analysedRoute,ai.category AS aiCategory FROM appeals a LEFT JOIN appeal_ai ai ON ai.appeal=a.id WHERE ticket=?'+(own?' AND owner=?':'')+' ORDER BY time').all(...(own?[t.id,user.email]:[t.id]));
+  const scope=sourceScope(user);
+  return db.prepare('SELECT a.id,time,building,room,text,channel,a.route AS analysedRoute,ai.category AS aiCategory FROM appeals a LEFT JOIN appeal_ai ai ON ai.appeal=a.id WHERE a.ticket=? AND '+scope.where+' ORDER BY time').all(t.id,...scope.params);
 }
 let queue=Promise.resolve();
 async function restorePublicAddresses(){
@@ -342,4 +355,4 @@ function update(user,id,action,value){
     });
   }else throw Error('Неизвестное действие.');
 }
-module.exports={db,depts,scopes,roles,addUser,hash,publicUser,transaction,emailPattern,tickets,sources,ingest,update,canSee,syncOwners,restorePublicAddresses};
+module.exports={db,depts,scopes,roles,addUser,hash,publicUser,transaction,emailPattern,tickets,sources,ingest,update,canSee,sourceScope,syncOwners,restorePublicAddresses};

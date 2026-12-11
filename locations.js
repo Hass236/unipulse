@@ -61,7 +61,18 @@
     const a=parts(x), b=parts(y);
     return a.every((v,i)=>!v || !b[i] || v===b[i]);
   }
-  const api={extract,numberOf,options,key,streetOf,compatible};
+  function isDeaneryBuilding(building,description=''){
+    const place=String(building||'').toLowerCase().replace(/ё/g,'е');
+    if(streetOf(place)!=='Дудаева' || houseOf(place)!=='17' || /17\s*[/–-]\s*[\dа-яa-z]/iu.test(place))return false;
+    const facility=/столов|пищеблок|общежити|библиотек/u;
+    if(facility.test(place))return false;
+    // A street address alone is shared with the canteen. Require evidence of the teaching building.
+    const context=/корпус/u.test(place)?place:String(description||'').toLowerCase();
+    const number=numberOf(context);
+    if(facility.test(context))return false;
+    return number===3 || (number===null && /учебн[а-я]*\s+корпус/u.test(context));
+  }
+  const api={extract,numberOf,options,key,streetOf,compatible,isDeaneryBuilding};
   if(typeof module!=='undefined' && module.exports)module.exports=api;
   else root.UniPulseLocations=api;
 })(globalThis);

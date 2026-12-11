@@ -64,31 +64,7 @@ function landing(){
   state=null;revision='';
   const line=config.line,dial=line?.number?'tel:'+line.number:line?.uri;
   const primary=key?btn('Открыть мой кабинет','resume','primary','chev'):btn('Войти','login','primary','chev');
-  app.innerHTML='<div class="front"><header>'+brand()+'<div class="actions"><span>ЧГУ · Центр обращений</span>'+primary+'</div></header><main><section class="frontIntro"><div class="eyebrow">Сервис для студентов и сотрудников</div><h1>Что случилось<br>в университете?</h1><p>Опишите проблему своими словами. UniPulse найдёт связанные обращения и передаст задачу ответственному.</p><div class="actions">'+btn('Написать обращение','text','primary','chev')+(config.showcase?btn('Открыть демоверсию','roles')+'<a class="btn" href="/?section=case">Все обращения из кейса</a>':'')+'</div></section><section class="frontVoice"><div class="waveart" aria-hidden="true">'+[2,4,3,7,5,11,8,15,10,6,12,8,5,7,3,4,2].map(n=>'<i style="height:'+n*4+'px"></i>').join('')+'</div><h2>Голосовая линия</h2><p>Назовите место и опишите проблему. Сотрудник получит расшифровку звонка.</p>'+(dial?'<a class="dial" href="'+esc(dial)+'">'+esc(line.number||'Внутренний '+line.extension)+'</a><small>'+esc(line.number?'Телефон университета':'Для SIP-телефона · '+line.uri.split('@')[1])+'</small>':'')+((config.showcase||key)?btn('Описать проблему голосом','voice'):'')+'</section></main></div>';
-}
-async function showCase(){
-  const groups=await request('case');
-  const total=groups.reduce((sum,g)=>sum+g.sources.length,0);
-  app.innerHTML='<main class="caseoverview">'+brand()+'<h1>Все обращения из кейса</h1><p>Исходных обращений: '+total+' · Задач: '+groups.length+'</p><label class="field">Поиск по обращениям<input type="search" id="case-query" placeholder="ID, проблема или подразделение"></label><p class="hint" id="case-count" aria-live="polite"></p><div id="case-groups"></div></main>';
-  const list=document.querySelector('#case-groups');
-  const entries=groups.map(g=>{
-    const task=ticketNo(g);
-    const element=document.createElement('details');
-    element.className='panel casegroup';
-    element.innerHTML='<summary><strong>'+esc(g.title)+'</strong><span>'+esc(task)+' · '+esc(g.dept)+' · '+esc(labels[g.status])+' · Обращений: '+g.sources.length+'</span></summary>'+g.sources.map(a=>'<div class="source"><small>'+esc(a.id)+' · '+esc(date(a.time)+' '+time(a.time))+' '+esc(placeLabel(a))+'</small>'+esc(a.text)+'</div>').join('');
-    list.append(element);
-    return {element,search:[task,'UP-'+g.id,g.title,g.dept,...g.sources.map(a=>[a.id,a.text,placeLabel(a)].join(' '))].join(' ').toLowerCase()};
-  });
-  if(!total)list.textContent='Обращения появятся здесь после импорта файла кейса.';
-  document.querySelector('#case-query').oninput=e=>{
-    const query=e.target.value.trim().toLowerCase();
-    let found=0;
-    for(const entry of entries){
-      entry.element.hidden=!entry.search.includes(query);
-      if(!entry.element.hidden)found++;
-    }
-    document.querySelector('#case-count').textContent=query?'Найдено задач: '+found:'';
-  };
+  app.innerHTML='<div class="front"><header>'+brand()+'<div class="actions"><span>ЧГУ · Центр обращений</span>'+primary+'</div></header><main><section class="frontIntro"><div class="eyebrow">Сервис для студентов и сотрудников</div><h1>Что случилось<br>в университете?</h1><p>Опишите проблему своими словами. UniPulse найдёт связанные обращения и передаст задачу ответственному.</p><div class="actions">'+btn('Написать обращение','text','primary','chev')+(config.showcase?btn('Открыть демоверсию','roles'):'')+'</div></section><section class="frontVoice"><div class="waveart" aria-hidden="true">'+[2,4,3,7,5,11,8,15,10,6,12,8,5,7,3,4,2].map(n=>'<i style="height:'+n*4+'px"></i>').join('')+'</div><h2>Голосовая линия</h2><p>Назовите место и опишите проблему. Сотрудник получит расшифровку звонка.</p>'+(dial?'<a class="dial" href="'+esc(dial)+'">'+esc(line.number||'Внутренний '+line.extension)+'</a><small>'+esc(line.number?'Телефон университета':'Для SIP-телефона · '+line.uri.split('@')[1])+'</small>':'')+((config.showcase||key)?btn('Описать проблему голосом','voice'):'')+'</section></main></div>';
 }
 let composingAfterLogin=false;
 function composeFromHome(){
@@ -162,8 +138,8 @@ function hero(){
 }
 const tabNames={all:'Все',multiple:'Группы',single:'Одиночные',work:'В работе'};
 function list(){
-  const tabs=me()==='owner'?{all:'Все мои задачи',new:'Ожидают начала',work:'В работе'}:tabNames;
-  const title=view==='archive'?'История решений':me()==='owner'?'Назначенные вам задачи':'Заявки';
+  const tabs=me()==='owner'?{all:state.allDepartments?'Все задачи':'Все мои задачи',new:'Ожидают начала',work:'В работе'}:tabNames;
+  const title=view==='archive'?'История решений':state.allDepartments?'Задачи всех подразделений':me()==='owner'?'Назначенные вам задачи':'Заявки';
   return '<section class="panel"><div class="panelhead"><h2>'+title+'</h2><label class="search">'+icon('search')+'<input id="query" type="search" aria-label="Поиск по заявкам" value="'+esc(query)+'" placeholder="Поиск по заявкам"></label></div>'+(view==='archive'?'':'<div class="tabs">'+Object.entries(tabs).map(([k,n])=>'<button class="tab '+(filter===k?'active':'')+'" data-filter="'+k+'">'+n+'</button>').join('')+'</div>')+'<div id="rows"></div></section>';
 }
 function badge(t){
@@ -174,10 +150,10 @@ function table(){
   const found=state.tickets.filter(t=>{
     if((view==='archive')!==(t.status==='closed'))return false;
     if(view!=='archive'&&((filter==='multiple'&&t.count<2)||(filter==='single'&&t.count!==1)||(filter==='new'&&t.status!=='open')||(filter==='work'&&t.status!=='work')))return false;
-    return [t.theme,t.category,locationOf(t),ticketNo(t),'UP-'+t.id,...(t.aliases||[]).flatMap(id=>[ticketNo({id}),'UP-'+id]),state.depts[t.dept]].join(' ').toLowerCase().includes(query.trim().toLowerCase());
+    return [t.theme,t.category,locationOf(t),ticketNo(t),'UP-'+t.id,...(t.sourceIds||[]),...(t.aliases||[]).flatMap(id=>[ticketNo({id}),'UP-'+id]),state.depts[t.dept]].join(' ').toLowerCase().includes(query.trim().toLowerCase());
   });
   const pages=Math.max(1,Math.ceil(found.length/9));page=Math.min(pages,page);
-  const lines=found.slice((page-1)*9,page*9).map(t=>'<tr data-ticket="'+t.id+'"><td><button class="labelbtn" data-ticket="'+t.id+'">'+esc(t.theme)+'</button><small>'+esc(ticketNo(t))+' · '+esc(dateSpan(t))+'</small></td><td class="locationcol">'+locationCell(t)+'</td><td class="num">'+number(t.count)+'</td><td>'+badge(t)+'</td><td>'+icon('chev')+'</td></tr>').join('');
+  const lines=found.slice((page-1)*9,page*9).map(t=>'<tr data-ticket="'+t.id+'"><td><button class="labelbtn" data-ticket="'+t.id+'">'+esc(t.theme)+'</button><small>'+esc(ticketNo(t))+' · '+esc(dateSpan(t))+(state.allDepartments?' · '+esc(state.depts[t.dept]||'Подразделение не назначено'):'')+'</small></td><td class="locationcol">'+locationCell(t)+'</td><td class="num">'+number(t.count)+'</td><td>'+badge(t)+'</td><td>'+icon('chev')+'</td></tr>').join('');
   root.innerHTML=lines?'<div class="listwrap"><table><thead><tr><th>Проблема</th><th class="locationcol">Место</th><th>Обращения</th><th>Статус</th><th></th></tr></thead><tbody>'+lines+'</tbody></table></div><div class="panelfoot"><span>Найдено: '+found.length+'</span><div class="pager"><button class="iconbtn" data-action="prev" aria-label="Назад" '+(page===1?'disabled':'')+'>'+icon('back')+'</button>'+page+' / '+pages+'<button class="iconbtn" data-action="next" aria-label="Далее" '+(page===pages?'disabled':'')+'>'+icon('chev')+'</button></div></div>':'<div class="empty">Подходящих заявок пока нет.</div>';
 }
 function imports(roster=false){
@@ -185,7 +161,7 @@ function imports(roster=false){
 }
 function renderPage(){
   const root=document.querySelector('#content'), role=me(), personal=['student','teacher'].includes(role);
-  const summary=view==='overview'?(personal?'Ваши сообщения и ход решения':role==='owner'?state.depts[state.user.dept]:role==='admin'?'Роли сотрудников, подразделения и списки студентов':'Открытые проблемы университета'):view==='archive'?'Завершённые задачи и результаты работы':'';
+  const summary=view==='overview'?(personal?'Ваши сообщения и ход решения':role==='owner'?(state.allDepartments?'Общая очередь университета':state.depts[state.user.dept]):role==='admin'?'Роли сотрудников, подразделения и списки студентов':role==='lead'?'3-й корпус ЧГУ · бульвар Дудаева, 17':'Открытые проблемы университета'):view==='archive'?'Завершённые задачи и результаты работы':'';
   const actions=view==='hotline'?'':role==='admin'?btn('Импорт студентов','openRoster','','upload')+btn('Экспорт пользователей','exportUsers','','download')+btn('Добавить сотрудника','newAccount','primary','plus'):
     (staff()?(view!=='import'?btn('Импорт CSV','openImport','','upload'):'')+btn('Экспорт CSV','export','','download'):'')+
     (staff()&&!personal&&view==='overview'?btn('Написать обращение','manual','primary','plus'):'');
@@ -198,7 +174,7 @@ function renderPage(){
   }
   if(role==='owner'&&view==='overview'&&state.alerts?.length)root.insertAdjacentHTML('beforeend','<details class="notice"><summary>Изменения назначений</summary>'+state.alerts.map(x=>'<p>'+esc(x.message)+'</p>').join('')+'</details>');
   if(role==='owner' && state.preview){
-    root.insertAdjacentHTML('beforeend','<label class="previewdept">Кабинет подразделения <select id="preview-dept">'+Object.entries(state.depts).map(([k,v])=>'<option value="'+esc(k)+'" '+(k===state.user.dept?'selected':'')+'>'+esc(v)+'</option>').join('')+'</select></label>');
+    root.insertAdjacentHTML('beforeend','<label class="previewdept">Подразделение <select id="preview-dept"><option value="">Все подразделения</option>'+Object.entries(state.depts).map(([k,v])=>'<option value="'+esc(k)+'" '+(!state.allDepartments&&k===state.user.dept?'selected':'')+'>'+esc(v)+'</option>').join('')+'</select></label>');
   }
   if(view==='hotline'&&role==='admin'){
     root.insertAdjacentHTML('beforeend','<section class="panel block"><h2>Номер голосового помощника</h2><p>Укажите телефон, входящие звонки с которого ваша АТС передаёт в UniPulse.</p><form data-form="hotline"><label class="field">Номер с кодом страны<input name="number" type="tel" autocomplete="off" maxlength="32" value="'+esc(state.hotline)+'" placeholder="+7 (___) ___-__-__"></label><p class="hint">'+(state.line?'Маршрут для АТС: '+esc(state.line.uri)+'. АТС может передать внутренний или привязанный номер.':'SIP-линия сейчас недоступна.')+'</p><button class="btn primary">Сохранить номер</button><p class="formstatus note" role="status"></p></form></section>');
@@ -391,8 +367,8 @@ async function init(){
   config=await request('config');
   if(config.roles.specialist && location.port==='4173'){location.replace('http://127.0.0.1:4183/'+location.search);return;}
   const params=new URLSearchParams(location.search),role=params.get('role');
-  if(config.showcase && params.get('section')==='case'){await showCase();return;}
-  if(config.showcase&&role&&Object.hasOwn(config.roles,role)){history.replaceState(null,'',location.pathname);await enter(role,params.get('dept'));}
+  if(config.showcase && params.get('section')==='case'){await enter('owner');}
+  else if(config.showcase&&role&&Object.hasOwn(config.roles,role)){history.replaceState(null,'',location.pathname);await enter(role,params.get('dept'));}
   else if(key&&location.hash==='#cabinet'){try{await refresh(true);}catch{sessionStorage.removeItem('unipulse.key');key='';login();}}
   else landing();
   if(params.get('section')==='import'&&state&&staff()){view=me()==='admin'?'roster':'import';shell();}

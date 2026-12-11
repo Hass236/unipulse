@@ -2,7 +2,7 @@ const http=require('node:http');
 const fs=require('node:fs');
 const path=require('node:path');
 const crypto=require('node:crypto');
-const {db,depts,scopes,roles,addUser,hash,publicUser,transaction,emailPattern,tickets,sources,ingest,update,canSee,syncOwners}=require('./store.cjs');
+const {db,depts,scopes,roles,addUser,hash,publicUser,transaction,emailPattern,tickets,sources,ingest,update,canSee,sourceScope,syncOwners}=require('./store.cjs');
 const {parseCSV}=require('./analysis');
 const port=Number(process.env.PORT||4183);
 const showcase=process.argv.includes('--showcase');
@@ -40,7 +40,9 @@ function publicLine(){
 }
 const staticFiles={'/':'index.html','/index.html':'index.html','/app.js':'app.js','/style.css':'style.css','/locations.js':'locations.js','/mic-capture.js':'mic-capture.js','/voice-ui.js':'voice-ui.js','/greeting.wav':'assets/voice/greeting.wav'};
 function json(res,data,status=200){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(data));}
-function session(res,user,preview=false){
+// Existing demo sessions (1) open the shared queue. Only an explicit department selection narrows it.
+const demoSession=1, departmentSession=2;
+function session(res,user,preview=0){
   const key=crypto.randomBytes(32).toString('base64url');
   db.prepare('INSERT INTO sessions VALUES(?,?,?,?)').run(sessionToken(key),user.email,Date.now()+12*3600000,Number(preview));
   json(res,{key,user:{...publicUser(user),temporary:!preview&&!!user.temporary}});
@@ -69,11 +71,11 @@ async function handler(req,res){
   const data=req.method==='POST' && p!=='/api/voice'?await body(req):{};
   const post=req.method==='POST';
   if(post&&p==='/api/enter'&&showcase&&Object.hasOwn(roles,data.role)){
-    const dept=String(data.dept||'D12');
-    const email=data.role==='owner' && dept!=='D12'?dept.toLowerCase()+'@unipulse.test':data.role+'@unipulse.test';
+    const dept=data.role==='owner'?String(data.dept||''):'';
+    const email=dept && dept!=='D12'?dept.toLowerCase()+'@unipulse.test':data.role+'@unipulse.test';
     const u=db.prepare('SELECT * FROM users WHERE role=? AND email=?').get(data.role,email);
-    if(!u || (data.role==='owner'&&u.dept!==dept))return json(res,{error:'Демонстрационный кабинет недоступен'},403);
-    return session(res,u,true);
+    if(!u || (dept&&u.dept!==dept))return json(res,{error:'Демонстрационный кабинет недоступен'},403);
+    return session(res,u,dept?departmentSession:demoSession);
   }
   if(post&&p==='/api/login'){
     const email=String(data.email||'').trim().toLowerCase();
@@ -99,6 +101,8 @@ async function handler(req,res){
   if(!current||current.until<Date.now())return json(res,{error:'Требуется вход'},401);
   const u=db.prepare('SELECT * FROM users WHERE email=?').get(current.email);
   if(!u||!Object.hasOwn(roles,u.role)||(current.preview&&!showcase))return json(res,{error:'Требуется вход'},401);
+  u.includeUnassignedCsv=showcase && current.preview===demoSession && u.role==='lead';
+  u.allDepartments=showcase && current.preview===demoSession && u.role==='owner';
   if(post&&p==='/api/logout'){db.prepare('DELETE FROM sessions WHERE token=?').run(token);return json(res,{});}
   if(post&&p==='/api/password'){
     const pw=String(data.password||'');if(pw.length<10)throw Error('Нужно не менее 10 символов.');
@@ -125,7 +129,8 @@ async function handler(req,res){
     const visible=tickets(u);
     const ids=new Set(visible.map(t=>t.id));
     const counts=new Map();
-    for (const a of db.prepare("SELECT ticket,date(time,'+3 hours') d FROM appeals WHERE (?=0 OR owner=?) AND (?=0 OR id IN(SELECT id FROM appeal_faculty WHERE faculty=?))").all(Number(['student','teacher'].includes(u.role)),u.email,Number(u.role==='lead'),u.faculty)) {
+    const scope=sourceScope(u);
+    for(const a of db.prepare("SELECT a.ticket,date(a.time,'+3 hours') d FROM appeals a WHERE "+scope.where).all(...scope.params)){
       if(ids.has(a.ticket)) counts.set(a.d,(counts.get(a.d)||0)+1);
     }
     const days=[...counts.keys()].sort(), activity=[];
@@ -136,7 +141,7 @@ async function handler(req,res){
         activity.push({d,n:counts.get(d)||0});
       }
     }
-    return json(res,{user:publicUser(u),preview:!!current.preview,depts,scopes,roles,tickets:visible,activity,alerts:u.role==='owner'?db.prepare('SELECT message FROM ticket_alerts WHERE email=? ORDER BY id DESC LIMIT 3').all(u.email):[]});
+    return json(res,{user:publicUser(u),preview:!!current.preview,allDepartments:u.allDepartments,depts,scopes,roles,tickets:visible,activity,alerts:u.role==='owner'&&!u.allDepartments?db.prepare('SELECT message FROM ticket_alerts WHERE email=? ORDER BY id DESC LIMIT 3').all(u.email):[]});
   }
   if(p==='/api/source'&&!post){
     const requestId=Number(url.searchParams.get('id'));
